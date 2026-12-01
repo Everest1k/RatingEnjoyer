@@ -38,6 +38,30 @@ func TestRating(t *testing.T) {
 	}
 }
 
+func TestEstimateKAST(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*Stats)
+		want float64
+		ok   bool
+	}{
+		{"reference", func(*Stats) {}, 68.7, true},
+		{"missing assists", func(s *Stats) { s.Assists = nil }, 0, false},
+		{"no rounds", func(s *Stats) { s.Rounds = new(0) }, 0, false},
+		{"floor", func(s *Stats) { s.Kills, s.Deaths, s.Rounds = new(0), new(2), new(1) }, 0, true},
+		{"ceiling", func(s *Stats) { s.Assists, s.Rounds = new(20), new(10) }, 100, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stats := Stats{Kills: new(10), Deaths: new(10), Assists: new(0), Rounds: new(20)}
+			tc.edit(&stats)
+			got, ok := EstimateKAST(stats)
+			if ok != tc.ok || math.Abs(got-tc.want) > 1e-9 {
+				t.Fatalf("EstimateKAST = %v, %t; want %v, %t", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
 func TestForm(t *testing.T) {
 	tests := []struct {
 		name        string
