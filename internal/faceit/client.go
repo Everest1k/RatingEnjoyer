@@ -71,7 +71,8 @@ func (c *Client) Player(ctx context.Context, nickname string) (domain.Player, er
 		Nickname string `json:"nickname"`
 		Avatar   string `json:"avatar"`
 		Games    map[string]struct {
-			Elo *int `json:"faceit_elo"`
+			Elo        *int `json:"faceit_elo"`
+			SkillLevel int  `json:"skill_level"`
 		} `json:"games"`
 	}
 	if err := c.get(ctx, "/players", url.Values{"nickname": {nickname}}, &result); err != nil {
@@ -81,7 +82,11 @@ func (c *Client) Player(ctx context.Context, nickname string) (domain.Player, er
 	if !ok || result.ID == "" || result.Nickname == "" {
 		return domain.Player{}, app.ErrNotFound
 	}
-	return domain.Player{ID: result.ID, Nickname: result.Nickname, Avatar: result.Avatar, Elo: game.Elo}, nil
+	player := domain.Player{ID: result.ID, Nickname: result.Nickname, Avatar: result.Avatar, Elo: game.Elo}
+	if game.SkillLevel >= 1 && game.SkillLevel <= 10 {
+		player.SkillLevel = &game.SkillLevel
+	}
+	return player, nil
 }
 
 func (c *Client) History(ctx context.Context, id string) ([]domain.Match, error) {

@@ -1,0 +1,147 @@
+{{define "home"}}
+<form class="lookup" method="post" action="/imports">
+  <h1 class="lookup-title"><label for="profile_url">Ссылка на профиль FACEIT</label></h1>
+  <div class="lookup-row">
+    <input id="profile_url" name="profile_url" type="url" placeholder="https://www.faceit.com/en/players/nickname" required{{if .Message}} aria-invalid="true" aria-describedby="lookup-error"{{end}}>
+    <button type="submit">Найти игрока</button>
+  </div>
+  {{if .Message}}<p class="alert" id="lookup-error" role="alert">{{.Message}}</p>{{end}}
+</form>
+{{end}}
+
+{{define "profile"}}
+<section class="profile-head">
+  {{if httpImage .Profile.Avatar}}<img class="avatar" src="{{.Profile.Avatar}}" alt="Аватар {{.Profile.Nickname}}" width="96" height="96">
+  {{else}}<span class="avatar placeholder" role="img" aria-label="Аватар отсутствует">∷</span>{{end}}
+  <div>
+    <p class="meta profile-label">Профиль FACEIT</p>
+    <h1>{{.Profile.Nickname}}</h1>
+    <p class="meta">Данные на {{date .Profile.UpdatedAt}}</p>
+  </div>
+  <div class="profile-actions">
+    <div class="profile-elo">
+      <span>FACEIT Elo</span><strong>{{integer .Profile.Elo}}</strong>
+      {{with .Profile.SkillLevel}}<span class="faceit-level" data-level="{{integer .}}" role="img" aria-label="Уровень FACEIT {{integer .}}">{{integer .}}</span>
+      {{else}}<span role="img" aria-label="Уровень FACEIT неизвестен">—</span>{{end}}
+    </div>
+    <form method="post" action="/imports">
+      <input type="hidden" name="profile_url" value="{{playerURL .Profile.Nickname}}">
+      <button class="secondary profile-refresh" type="submit">Обновить матчи</button>
+    </form>
+  </div>
+</section>
+<section>
+  <div class="section-head">
+    <div><h2>История матчей</h2><p class="meta">{{len .Profile.Matches}} из последних 50 матчей</p></div>
+    <a class="profile-form-link" href="{{profileLink .Profile.ID}}/form">Форма по картам <span aria-hidden="true">↗</span></a>
+  </div>
+  {{if .Maps}}
+  <nav class="tabs" aria-label="Фильтр по карте">
+    <a href="{{profileLink .Profile.ID}}" {{if eq .SelectedMap ""}}aria-current="page"{{end}}>Все карты</a>
+    {{range .Maps}}<a href="{{profileLink $.Profile.ID}}?map={{.}}" {{if eq $.SelectedMap .}}aria-current="page"{{end}}>{{mapName .}}</a>{{end}}
+  </nav>
+  {{end}}
+  {{if .MatchRows}}
+  <div class="table-shell" tabindex="0" aria-label="История матчей">
+    <table class="history">
+      <thead><tr><th scope="col">Карта / матч</th><th scope="col">Завершён</th><th scope="col">Результат</th><th scope="col">У / С / А</th><th scope="col">K/D</th><th scope="col">ADR</th><th scope="col" aria-label="Приближение HLTV Rating 2.0"><span class="rating-full">≈ Rating 2.0</span><span class="rating-short" aria-hidden="true">≈ 2.0</span></th></tr></thead>
+      <tbody>{{range .MatchRows}}<tr>
+        <th scope="row"><a class="match-name" href="{{matchLink .MatchID .Map.Number $.Profile.ID}}">{{mapName .Map.Name}} <span aria-hidden="true">↗</span></a></th>
+        <td class="dim">{{date .Date}}</td><td{{if eq .Outcome "Победа"}} class="tone-win"{{else if eq .Outcome "Поражение"}} class="tone-loss"{{end}}>{{if .Outcome}}{{.Outcome}}{{else}}—{{end}}</td>
+        <td>{{integer .Stats.Kills}} / {{integer .Stats.Deaths}} / {{integer .Stats.Assists}}</td><td>{{kd .Stats}}</td><td>{{adr .Stats.ADR}}</td>{{template "rating-cell" .Stats}}
+      </tr>{{end}}</tbody>
+    </table>
+  </div>{{else}}<p class="empty">В этой выборке пока нет матчей.</p>{{end}}
+</section>
+{{end}}
+
+{{define "form"}}
+<div class="breadcrumbs"><a href="{{profileLink .Profile.ID}}">← К истории</a></div>
+<div class="section-head"><div><p class="eyebrow">{{.Profile.Nickname}}</p><h1>Форма по картам</h1>
+<p class="lead compact">Сравниваем свежую и предыдущую половины истории по среднему рейтингу. Для разницы нужно от трёх оценённых матчей на карте в каждой половине.</p></div></div>
+{{if not .Forms}}<p class="empty">Пока нет матчей с известными картами.</p>{{end}}
+<div class="form-grid">
+  {{range .Forms}}<article class="form-card">
+    <h2>{{mapName .Name}}</h2>
+    <dl class="periods">
+      <div><dt>Свежие</dt><dd>{{period .Recent}}</dd><small>Оценок: {{.Recent.Count}}</small></div>
+      <div><dt>Предыдущие</dt><dd>{{period .Earlier}}</dd><small>Оценок: {{.Earlier.Count}}</small></div>
+    </dl>
+    {{if .Comparable}}<p class="delta">Изменение <strong>{{delta .}}</strong></p>
+    {{else}}<p class="meta">Мало данных для сравнения</p>
+    <ul class="game-links">{{range $match := .Matches}}<li><a href="{{matchLink $match.ID $match.Number $.Profile.ID}}">Посмотреть матч · {{date $match.Date}} <span aria-hidden="true">↗</span></a></li>{{end}}</ul>{{end}}
+  </article>{{end}}
+</div>
+{{end}}
+
+{{define "match"}}
+<div class="breadcrumbs">{{if .Highlight}}<a href="{{profileLink .Highlight}}">← К истории</a>{{else}}<a href="/">← К поиску</a>{{end}}</div>
+<h1>{{if .GameMap.Name}}{{mapName .GameMap.Name}}{{else}}Разбор матча{{end}}</h1>
+{{if gt (len .Match.Maps) 1}}<nav class="tabs" aria-label="Карты серии">
+{{range .Match.Maps}}<a href="{{matchLink $.Match.ID .Number $.Highlight}}" {{if eq $.GameMap.Number .Number}}aria-current="page"{{end}}>{{mapName .Name}}</a>{{end}}
+</nav>{{end}}
+{{with .Score}}
+<section class="map-score" aria-label="Счёт карты">
+  <div class="map-score-team"><span class="team-mark" aria-hidden="true">{{initials .Left.Name}}</span><span>{{.Left.Name}}</span></div>
+  <div class="map-score-numbers" aria-hidden="true"><strong class="{{.Left.Tone}}">{{integer .Left.Score}}</strong><span>:</span><strong class="{{.Right.Tone}}">{{integer .Right.Score}}</strong></div>
+  <div class="map-score-team"><span class="team-mark" aria-hidden="true">{{initials .Right.Name}}</span><span>{{.Right.Name}}</span></div>
+  <p class="sr-only">{{.Left.Name}}: {{integer .Left.Score}}, {{.Right.Name}}: {{integer .Right.Score}}</p>
+  <p class="meta map-score-date">{{date $.Match.FinishedAt}}</p>
+</section>
+{{else}}<p class="meta match-date">{{date .Match.FinishedAt}}</p>{{end}}
+{{template "map-review" .MapReview}}
+{{if not .Detailed}}<p class="alert">FACEIT пока не вернул подробности матча. Ниже показаны доступные данные.</p>{{end}}
+{{range .Teams}}{{if .Players}}
+<section class="team-section">
+  <h2>{{.Name}}</h2>
+  <div class="table-shell" tabindex="0" aria-label="Статистика команды {{.Name}}">
+    <table class="scoreboard">
+      <thead><tr><th scope="col">Игрок</th><th scope="col">У / С / А</th><th scope="col">K/D</th><th scope="col">+/−</th><th scope="col">ADR</th><th scope="col">≈ KAST, %</th><th scope="col" aria-label="Приближение HLTV Rating 2.0"><span class="rating-full">≈ HLTV Rating 2.0</span><span class="rating-short" aria-hidden="true">≈ 2.0</span></th></tr></thead>
+      <tbody>{{range .Players}}<tr {{if eq .ID $.Highlight}}class="selected"{{end}}>
+        <th scope="row">{{.Nickname}}{{if eq .ID $.Highlight}}<span class="sr-only"> (выбранный игрок)</span>{{end}}</th>
+        <td>{{integer .Stats.Kills}} / {{integer .Stats.Deaths}} / {{integer .Stats.Assists}}</td><td>{{kd .Stats}}</td>
+        <td>{{diff .Stats}}</td><td>{{adr .Stats.ADR}}</td><td class="kast">{{kast .Stats}}</td>{{template "rating-cell" .Stats}}
+      </tr>{{end}}</tbody>
+    </table>
+  </div>
+</section>
+{{end}}{{end}}
+{{end}}
+
+{{define "rating-cell"}}{{with rating .}}<td class="rating{{if .Tone}} {{.Tone}}{{end}}">{{.Value}}</td>{{end}}{{end}}
+
+{{define "map-review"}}
+<section class="map-review" aria-labelledby="map-review-title">
+  <h2 id="map-review-title">Руинер матча</h2>
+  {{if eq .State "ready"}}
+  <p class="meta">Сравнение с медианой остальных игроков проигравшей команды.</p>
+  <ul class="review-players">
+    {{range .Players}}<li>
+      <h3>{{.Nickname}}</h3>
+      <p>{{with ratingValue .Rating.Value}}<strong class="{{.Tone}}">{{.Value}}</strong>{{end}} против <strong>{{number .Rating.Median 2}}</strong> у тиммейтов по рейтингу</p>
+      <ul class="review-reasons">
+        {{if .LowADR}}<li>ADR <strong>{{number .ADR.Value 1}}</strong> против <strong>{{number .ADR.Median 1}}</strong> <span>(−{{number .ADR.Gap 1}} ADR)</span></li>{{end}}
+        {{if .LowKPR}}<li>Убийств за раунд <strong>{{number .KPR.Value 2}}</strong> против <strong>{{number .KPR.Median 2}}</strong> <span>(−{{number .KPR.Gap 2}})</span></li>{{end}}
+      </ul>
+    </li>{{end}}
+  </ul>
+  {{else if eq .State "no-standout"}}<p class="meta">Явного отставания нет.</p>
+  {{else if eq .State "draw"}}<p class="meta">Карта завершилась вничью.</p>
+  {{else if eq .State "insufficient-stats"}}<p class="meta">Недостаточно статистики для сравнения игроков команды.</p>
+  {{else}}<p class="meta">Исход карты неизвестен.</p>{{end}}
+</section>
+{{end}}
+
+{{define "job"}}
+<section class="status-card" aria-label="Статус импорта">
+  <p class="eyebrow">{{.Job.Nickname}}</p>
+  {{if eq .Job.State "failed"}}
+  <h1>Импорт остановлен</h1><p class="lead">{{.Job.Message}}</p>
+  {{if .Job.PlayerID}}<a class="button" href="{{profileLink .Job.PlayerID}}">К сохранённой истории</a>{{else}}<a class="button" href="/">К поиску</a>{{end}}
+  {{else}}
+  <h1>{{if eq .Job.State "queued"}}Ожидаем импорт{{else}}Загружаем матчи{{end}}</h1>
+  <p class="lead">Статус обновляется автоматически.</p>
+  <a class="button secondary" href="/imports/{{.Job.ID}}">Обновить статус</a>
+  {{end}}
+</section>
+{{end}}

@@ -5,10 +5,11 @@ import "time"
 const HistoryLimit = 50
 
 type Player struct {
-	ID       string
-	Nickname string
-	Avatar   string
-	Elo      *int
+	ID         string
+	Nickname   string
+	Avatar     string
+	Elo        *int
+	SkillLevel *int
 }
 
 type Stats struct {

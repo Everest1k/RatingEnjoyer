@@ -38,6 +38,7 @@ type fixture struct {
 	status      atomic.Int32
 	newest      atomic.Int32
 	detailCalls atomic.Int32
+	skillLevel  atomic.Int32
 }
 
 func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
@@ -55,11 +56,14 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id, nickname, avatar := "p1", "everest8", "https://avatar.example/profile.png"
+		game := map[string]int{"faceit_elo": 1542}
 		if name == "noavatar" {
 			id, nickname, avatar = "p2", name, ""
+		} else {
+			game["skill_level"] = int(f.skillLevel.Load())
 		}
 		send(map[string]any{"player_id": id, "nickname": nickname, "avatar": avatar,
-			"games": map[string]any{"cs2": map[string]int{"faceit_elo": 1542}}})
+			"games": map[string]any{"cs2": game}})
 	case "/players/p1/history":
 		if r.URL.Query().Get("from") != "0" || r.URL.Query().Get("game") != "cs2" {
 			w.WriteHeader(http.StatusBadRequest)
@@ -97,7 +101,14 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 			stats["Match Id"] = fmt.Sprintf("m%02d", i)
 			stats["Map"] = "de_mirage"
 			stats["Result"] = "1"
-			if i == 49 {
+			switch i {
+			case 55:
+				stats["Kills"], stats["Deaths"], stats["Assists"], stats["ADR"] = "27", "9", "6", "105"
+			case 54:
+				stats["Result"], stats["Kills"], stats["Deaths"], stats["Assists"], stats["ADR"] = "0", "5", "16", "0", "45"
+			case 51:
+				stats["Kills"], stats["Deaths"], stats["ADR"] = "15", "16", "65"
+			case 49:
 				stats["Map"] = "de_dust2"
 			}
 			items = append(items, map[string]any{"stats": stats})
@@ -216,6 +227,7 @@ func newFlow(t *testing.T) (*app.Service, http.Handler, *fixture, *sql.DB) {
 	}
 	fixtures := &fixture{}
 	fixtures.newest.Store(55)
+	fixtures.skillLevel.Store(8)
 	upstream := httptest.NewServer(http.HandlerFunc(fixtures.serve))
 	t.Cleanup(upstream.Close)
 	logs := slog.New(slog.NewTextHandler(t.Output(), nil))
@@ -285,7 +297,12 @@ func TestImportAndScoreboard(t *testing.T) {
 	if len(initial.Matches) != 50 || initial.Matches[0].ID != "m55" || initial.Matches[49].ID != "m06" {
 		t.Fatalf("wrong 50-match window")
 	}
-	requirePage(t, invoke(handler, "GET", "/players/p1", ""), 200, "everest8", "Форма по картам", "https://avatar.example/profile.png", "1,28")
+	if initial.SkillLevel == nil || *initial.SkillLevel != 8 {
+		t.Fatal("expected FACEIT level 8 after import")
+	}
+	requirePage(t, invoke(handler, "GET", "/players/p1", ""), 200, "everest8", "Форма по картам", "https://avatar.example/profile.png",
+		`aria-label="Уровень FACEIT 8">8</span>`, `<td class="tone-win">Победа</td>`, `<td class="tone-loss">Поражение</td>`,
+		`<td class="rating tone-win">1,28</td>`, `>K/D</th>`, `<td>1,33</td>`)
 	requirePage(t, invoke(handler, "GET", "/players/p1/form", ""), 200, "Форма по картам", "Dust II", "Мало данных", "/matches/m49")
 	requirePage(t, invoke(handler, "GET", "/matches/m53?map=2&player=p1", ""), 200,
 		"<h1>Nuke</h1>", "Team Atlas", "Team Pulse", "Teammate", "Opponent", "class=\"selected\"", "<td class=\"rating\">—</td>")
@@ -296,6 +313,14 @@ func TestImportAndScoreboard(t *testing.T) {
 		t.Fatal("scoreboard was not cached")
 	}
 	requirePage(t, invoke(handler, "GET", "/matches/unknown?player=p1", ""), 404, "Страница не найдена")
+	upstream.skillLevel.Store(0)
+	requirePage(t, invoke(handler, "POST", "/imports", profileLinkText), 303)
+	if err := service.ImportNext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	requirePage(t, invoke(handler, "GET", "/players/p1", ""), 200, `<strong>1542</strong>`, "История матчей", "/matches/m55",
+		`aria-label="Уровень FACEIT неизвестен">—</span>`)
+	upstream.skillLevel.Store(9)
 	upstream.newest.Store(56)
 	requirePage(t, invoke(handler, "POST", "/imports", profileLinkText), 303)
 	if err := service.ImportNext(ctx); err != nil {
@@ -305,6 +330,7 @@ func TestImportAndScoreboard(t *testing.T) {
 	if err != nil || len(updated.Matches) != 50 || updated.Matches[0].ID != "m56" || updated.Matches[49].ID != "m07" {
 		t.Fatalf("refresh window, got %d rows; error %v", len(updated.Matches), err)
 	}
+	requirePage(t, invoke(handler, "GET", "/players/p1", ""), 200, `aria-label="Уровень FACEIT 9">9</span>`)
 	var matchCount, presence int
 	if err := db.QueryRow("SELECT count(*) FROM matches").Scan(&matchCount); err != nil || matchCount != 51 {
 		t.Fatalf("matches=%d: %v", matchCount, err)
@@ -324,7 +350,7 @@ func TestImportAndScoreboard(t *testing.T) {
 		if err != nil || !saved.UpdatedAt.Equal(updated.UpdatedAt) || len(saved.Matches) != 50 {
 			t.Fatalf("lost saved profile: %v", err)
 		}
-		requirePage(t, invoke(handler, "GET", "/players/p1", ""), 200, "История матчей")
+		requirePage(t, invoke(handler, "GET", "/players/p1", ""), 200, "История матчей", `aria-label="Уровень FACEIT 9">9</span>`)
 	}
 	upstream.status.Store(0)
 	unknown := invoke(handler, "POST", "/imports", "https://faceit.com/players/unknown")
@@ -336,7 +362,8 @@ func TestImportAndScoreboard(t *testing.T) {
 	if err := service.ImportNext(ctx); err != nil {
 		t.Fatal(err)
 	}
-	requirePage(t, invoke(handler, "GET", "/players/p2", ""), 200, "Аватар отсутствует", "пока нет матчей")
+	requirePage(t, invoke(handler, "GET", "/players/p2", ""), 200, "Аватар отсутствует", "пока нет матчей", `<strong>1542</strong>`,
+		`aria-label="Уровень FACEIT неизвестен">—</span>`)
 }
 
 func TestMapReviewAndKAST(t *testing.T) {
@@ -350,7 +377,7 @@ func TestMapReviewAndKAST(t *testing.T) {
 	requirePage(t, invoke(handler, "GET", firstMap, ""), 200, "<h1>Mirage</h1>", "Явного отставания нет.")
 	second := invoke(handler, "GET", secondMap, "")
 	requirePage(t, second, 200, "<h1>Nuke</h1>", "<h3>LowADR</h3>", "ADR <strong>44,0</strong> против <strong>71,0</strong>",
-		"−27,0 ADR", `<td class="kast">68,7</td>`, `<td class="kast">—</td>`)
+		"−27,0 ADR", `<td class="kast">68,7</td>`, `<td class="kast">—</td>`, `<strong class="tone-loss">7</strong>`, `<strong class="tone-win">13</strong>`, `>K/D</th>`)
 	if page := second.Body.String(); strings.Contains(page, "Убийств за раунд") || strings.Count(page, "≈ KAST, %") != 2 {
 		t.Fatal("expected one review reason and a KAST column for each team")
 	}
@@ -388,7 +415,11 @@ func TestBrowserFlow(t *testing.T) {
 	if os.Getenv("RATINGENJOYER_BROWSER") != "1" {
 		t.Skip("set RATINGENJOYER_BROWSER=1 to run the browser check")
 	}
-	service, handler, _, _ := newFlow(t)
+	service, handler, _, db := newFlow(t)
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO players (id, nickname, elo, skill_level, updated_at)
+		SELECT 'badge-' || level, 'Player ' || level, 1542, NULLIF(level, 0), now() FROM generate_series(0, 10) AS level`); err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	ctx, cancel := context.WithCancel(t.Context())

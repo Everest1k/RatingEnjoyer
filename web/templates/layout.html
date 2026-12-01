@@ -1,0 +1,34 @@
+{{define "layout"}}<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{if .Refresh}}<meta http-equiv="refresh" content="3">{{end}}
+  <title>{{.Title}} · RatingEnjoyer</title>
+  <link rel="stylesheet" href="/static/site.css">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="topbar">
+  <div class="shell topbar-inner">
+    <a class="brand" href="/"><img class="brand-icon" src="/static/favicon.svg" alt="" width="28" height="28">Rating<span>Enjoyer</span></a>
+    <nav aria-label="Основная навигация">
+      <a href="/">Поиск</a>
+      {{if .Profile.ID}}<a href="{{profileLink .Profile.ID}}">Матчи</a><a href="{{profileLink .Profile.ID}}/form">Форма</a>{{end}}
+    </nav>
+  </div>
+</header>
+<main class="shell main{{if eq .View "home"}} main-home{{end}}" id="main">
+  {{if eq .View "home"}}{{template "home" .}}{{end}}
+  {{if eq .View "profile"}}{{template "profile" .}}{{end}}
+  {{if eq .View "form"}}{{template "form" .}}{{end}}
+  {{if eq .View "match"}}{{template "match" .}}{{end}}
+  {{if eq .View "job"}}{{template "job" .}}{{end}}
+  {{if eq .View "error"}}<h1>{{.Title}}</h1><p>{{.Message}}</p><a class="button" href="/">К поиску</a>{{end}}
+</main>
+<footer class="shell footer">
+  <span>RatingEnjoyer</span>
+  <span>Данные <a href="https://www.faceit.com/">FACEIT</a> · <a href="https://github.com/sansblues/faceitperf/blob/master/tools/rating/README.md">Методика рейтинга</a></span>
+</footer>
+</body>
+</html>{{end}}

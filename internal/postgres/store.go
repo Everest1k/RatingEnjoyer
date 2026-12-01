@@ -69,9 +69,10 @@ func (s *Store) Complete(ctx context.Context, job app.Job, profile domain.Profil
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO players (id, nickname, avatar, elo, updated_at) VALUES ($1,$2,$3,$4,$5)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO players (id, nickname, avatar, elo, skill_level, updated_at) VALUES ($1,$2,$3,$4,$5,$6)
 		ON CONFLICT (id) DO UPDATE SET nickname=EXCLUDED.nickname, avatar=EXCLUDED.avatar,
-		elo=EXCLUDED.elo, updated_at=EXCLUDED.updated_at`, profile.ID, profile.Nickname, profile.Avatar, profile.Elo, profile.UpdatedAt); err != nil {
+		elo=EXCLUDED.elo, skill_level=EXCLUDED.skill_level, updated_at=EXCLUDED.updated_at`,
+		profile.ID, profile.Nickname, profile.Avatar, profile.Elo, profile.SkillLevel, profile.UpdatedAt); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM player_history WHERE player_id=$1", profile.ID); err != nil {
@@ -177,8 +178,9 @@ func (s *Store) Profile(ctx context.Context, id string) (domain.Profile, error) 
 	}
 	defer tx.Rollback()
 	var profile domain.Profile
-	err = tx.QueryRowContext(ctx, `SELECT id,nickname,avatar,elo,updated_at FROM players
-		WHERE id=$1 AND updated_at IS NOT NULL`, id).Scan(&profile.ID, &profile.Nickname, &profile.Avatar, &profile.Elo, &profile.UpdatedAt)
+	err = tx.QueryRowContext(ctx, `SELECT id,nickname,avatar,elo,skill_level,updated_at FROM players
+		WHERE id=$1 AND updated_at IS NOT NULL`, id).Scan(&profile.ID, &profile.Nickname, &profile.Avatar,
+		&profile.Elo, &profile.SkillLevel, &profile.UpdatedAt)
 	if err != nil {
 		return domain.Profile{}, notFound(err)
 	}

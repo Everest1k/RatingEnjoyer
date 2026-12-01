@@ -9,25 +9,46 @@ import (
 
 // Rating applies the FaceitPerf approximation of HLTV Rating 2.0 to CS2 data.
 func Rating(s Stats) (float64, bool) {
-	for _, value := range []*int{s.Kills, s.Deaths, s.Assists, s.Rounds, s.Double, s.Triple, s.Quadro, s.Penta} {
+	kpr, apr, dpr, ok := combatRates(s)
+	if !ok || s.ADR == nil || math.IsNaN(*s.ADR) || math.IsInf(*s.ADR, 0) || *s.ADR < 0 {
+		return 0, false
+	}
+	for _, value := range []*int{s.Double, s.Triple, s.Quadro, s.Penta} {
 		if value == nil || *value < 0 {
 			return 0, false
 		}
-	}
-	if *s.Rounds == 0 || s.ADR == nil || math.IsNaN(*s.ADR) || math.IsInf(*s.ADR, 0) || *s.ADR < 0 {
-		return 0, false
 	}
 	multi := *s.Double + *s.Triple + *s.Quadro + *s.Penta
 	if multi > *s.Rounds {
 		return 0, false
 	}
 
-	rounds := float64(*s.Rounds)
-	kpr, apr, dpr := float64(*s.Kills)/rounds, float64(*s.Assists)/rounds, float64(*s.Deaths)/rounds
 	adr := min(*s.ADR, 150)
 	score := 0.879 + 0.751*kpr + 0.272*apr - 0.887*dpr +
-		0.000417*adr + 0.0000314*adr*adr + 0.0574*float64(multi)/rounds
+		0.000417*adr + 0.0000314*adr*adr + 0.0574*float64(multi)/float64(*s.Rounds)
 	return max(0, score), true
+}
+
+// EstimateKAST applies the FaceitPerf model and returns a percentage in [0, 100].
+func EstimateKAST(s Stats) (float64, bool) {
+	kpr, apr, dpr, ok := combatRates(s)
+	if !ok {
+		return 0, false
+	}
+	return min(100, max(0, 80.7+20.2*kpr+33.8*apr-44.2*dpr)), true
+}
+
+func combatRates(s Stats) (kpr, apr, dpr float64, ok bool) {
+	if s.Rounds == nil || *s.Rounds <= 0 {
+		return 0, 0, 0, false
+	}
+	for _, value := range []*int{s.Kills, s.Assists, s.Deaths} {
+		if value == nil || *value < 0 {
+			return 0, 0, 0, false
+		}
+	}
+	rounds := float64(*s.Rounds)
+	return float64(*s.Kills) / rounds, float64(*s.Assists) / rounds, float64(*s.Deaths) / rounds, true
 }
 
 type FormMatch struct {

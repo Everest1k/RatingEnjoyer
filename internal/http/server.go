@@ -39,6 +39,7 @@ type page struct {
 	MapReview            domain.MapReview
 	Highlight            string
 	Teams                []scoreTeam
+	Score                *mapScore
 	Detailed             bool
 	Refresh              bool
 }
@@ -57,6 +58,15 @@ type scoreTeam struct {
 	Players []domain.Participant
 }
 
+type scoreSide struct {
+	domain.Team
+	Tone string
+}
+
+type mapScore struct{ Left, Right scoreSide }
+
+type ratingCell struct{ Value, Tone string }
+
 func New(service *app.Service, logger *slog.Logger) (http.Handler, error) {
 	funcs := template.FuncMap{
 		"integer": func(i *int) string {
@@ -71,11 +81,13 @@ func New(service *app.Service, logger *slog.Logger) (http.Handler, error) {
 			}
 			return formatNumber(*n, 1)
 		},
-		"rating": func(s domain.Stats) string {
-			if n, ok := domain.Rating(s); ok {
-				return formatNumber(n, 2)
-			}
-			return "—"
+		"rating":      displayRating,
+		"ratingValue": displayRatingValue,
+		"kd":          killDeathRatio,
+		"initials": func(name string) string {
+			name = strings.TrimPrefix(strings.TrimPrefix(name, "team_"), "Team ")
+			letters := []rune(strings.TrimSpace(name))
+			return strings.ToUpper(string(letters[:min(len(letters), 2)]))
 		},
 		"kast": func(s domain.Stats) string {
 			if n, ok := domain.EstimateKAST(s); ok {
@@ -151,6 +163,60 @@ func New(service *app.Service, logger *slog.Logger) (http.Handler, error) {
 
 func formatNumber(value float64, precision int) string {
 	return strings.ReplaceAll(strconv.FormatFloat(value, 'f', precision, 64), ".", ",")
+}
+
+func displayRating(stats domain.Stats) ratingCell {
+	number, ok := domain.Rating(stats)
+	if !ok {
+		return ratingCell{Value: "—"}
+	}
+	return displayRatingValue(number)
+}
+
+func displayRatingValue(number float64) ratingCell {
+	displayed := strconv.FormatFloat(number, 'f', 2, 64)
+	value, _ := strconv.ParseFloat(displayed, 64)
+	tone := "tone-neutral"
+	switch {
+	case value >= 1.80:
+		tone = "tone-gold"
+	case value >= 1.20:
+		tone = "tone-win"
+	case value < 0.80:
+		tone = "tone-loss"
+	}
+	return ratingCell{Value: strings.ReplaceAll(displayed, ".", ","), Tone: tone}
+}
+
+func killDeathRatio(stats domain.Stats) string {
+	if stats.Kills == nil || stats.Deaths == nil || *stats.Kills < 0 || *stats.Deaths < 0 {
+		return "—"
+	}
+	if *stats.Deaths == 0 {
+		if *stats.Kills > 0 {
+			return "∞"
+		}
+		return "—"
+	}
+	return formatNumber(float64(*stats.Kills)/float64(*stats.Deaths), 2)
+}
+
+func displayMapScore(teams []scoreTeam, hasMapScores bool) *mapScore {
+	if len(teams) != 2 {
+		return nil
+	}
+	left, right := scoreSide{Team: teams[0].Team}, scoreSide{Team: teams[1].Team}
+	if !hasMapScores {
+		left.Score, right.Score = nil, nil
+	} else if left.Score != nil && right.Score != nil {
+		switch {
+		case teams[0].Winner && *left.Score > *right.Score:
+			left.Tone, right.Tone = "tone-win", "tone-loss"
+		case teams[1].Winner && *right.Score > *left.Score:
+			right.Tone, left.Tone = "tone-win", "tone-loss"
+		}
+	}
+	return &mapScore{Left: left, Right: right}
 }
 
 func matchLink(id string, number int, player string) string {
@@ -333,6 +399,7 @@ func (s *Server) match(w http.ResponseWriter, r *http.Request) {
 		})
 		data.Teams = append(data.Teams, rows)
 	}
+	data.Score = displayMapScore(data.Teams, len(data.GameMap.Teams) != 0)
 	if !detailed && data.Highlight != "" {
 		known := make([]domain.Participant, 0, 1)
 		for _, player := range data.GameMap.Participants {
