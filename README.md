@@ -4,21 +4,22 @@
 
 ## Запуск с нуля
 
-1. Установите Git, [Go 1.27 или новее](https://go.dev/dl/) и Docker с Compose. Запустите Docker.
-2. Выполните в Bash, Zsh или Git Bash на Windows:
+1. Установите Git и Docker с Compose, затем запустите Docker.
+2. Скачайте проект и создайте локальный файл настроек.
 
 ```sh
 git clone https://github.com/Everest1k/RatingEnjoyer.git ratingenjoyer
 cd ratingenjoyer
-docker compose up -d --wait postgres
-export DATABASE_URL='postgres://ratingenjoyer:ratingenjoyer@127.0.0.1:5432/ratingenjoyer?sslmode=disable'
-export FACEIT_API_KEY='серверный ключ лежит в отчете'
-go run ./cmd/ratingenjoyer
+cp .env.example .env
 ```
 
-Приложение применит миграции при запуске. Откройте [http://127.0.0.1:8080](http://127.0.0.1:8080) и вставьте ссылку на профиль FACEIT с матчами CS2.
+3. Откройте `.env`, впишите свой серверный ключ FACEIT после `FACEIT_API_KEY=` (ключ лежит в конце отчета в приложение А) и запустите сайт и PostgreSQL.
 
-Чтобы остановить приложение, нажмите `Ctrl+C`. Команда `docker compose down` остановит PostgreSQL и сохранит данные в томе.
+```sh
+docker compose up -d --build
+```
+
+Откройте [http://127.0.0.1:8080](http://127.0.0.1:8080) и вставьте ссылку на профиль FACEIT с матчами CS2. Приложение применяет миграции при запуске. Для просмотра журнала выполните `docker compose logs -f app`. Команда `docker compose down` остановит сайт и базу, сохранив данные в томе.
 
 ## Проверки
 
