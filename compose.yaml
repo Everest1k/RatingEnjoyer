@@ -1,4 +1,15 @@
 services:
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      DATABASE_URL: postgres://ratingenjoyer:ratingenjoyer@postgres:5432/ratingenjoyer?sslmode=disable
+      FACEIT_API_KEY: ${FACEIT_API_KEY:-}
+      HTTP_ADDR: 0.0.0.0:8080
   postgres:
     image: postgres:18
     ports:
@@ -10,7 +21,7 @@ services:
     volumes:
       - ratingenjoyer_db:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ratingenjoyer -d ratingenjoyer"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ratingenjoyer -d ratingenjoyer"]
       interval: 2s
       timeout: 3s
       retries: 10
